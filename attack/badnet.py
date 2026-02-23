@@ -22,10 +22,10 @@ basic structure:
 
 import os
 import sys
-import yaml
 
 sys.path = ["./"] + sys.path
 
+import yaml
 import argparse
 import numpy as np
 import torch

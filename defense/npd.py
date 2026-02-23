@@ -73,6 +73,21 @@ import torchvision.transforms as transforms
 from utils.aggregate_block.dataset_and_transform_generate import get_dataset_denormalization
 from utils.defense_utils.npd.utils import disable_running_stats, enable_running_stats,AverageMeter
 
+class NPDWrapper(nn.Module):
+    def __init__(self, original_model, polarizer):
+        super(NPDWrapper, self).__init__()
+        # Split your ResNet20: everything but the last linear layer
+        self.backbone = nn.Sequential(*list(original_model.children())[:-1])
+        self.polarizer = polarizer
+        self.classifier = original_model.linear
+
+    def forward(self, x):
+        x = self.backbone(x)
+        x = self.polarizer(x) # NPD filtering happens here
+        x = F.avg_pool2d(x, x.size()[3])
+        x = x.view(x.size(0), -1)
+        return self.classifier(x)
+
 def output_feature_hook(module, input_, output_): ## sum pooling over spatial dimensions -> bs x c
     activation = None
     global out_feature_vector
@@ -468,11 +483,15 @@ class NPD(defense):
         return plug_layer
 
     def prepare_polarizer(self,model, args,data_loader):
-        assert args.model == "preactresnet18", "Only support preactresnet18"
+        # assert args.model == "preactresnet18", "Only support preactresnet18"
         for param in model.parameters():
             param.requires_grad = False
+    
+
         logging.info(f"target_layer_name: {args.target_layer_name}",)
         module_dict = dict(model.named_modules())
+        print("DEBUG: Available layer names are:", list(module_dict.keys()))
+        
         assert args.target_layer_name in module_dict.keys()
         target_layer = module_dict[args.target_layer_name]
         args.target_layer = target_layer
@@ -487,7 +506,7 @@ class NPD(defense):
 
         size = base_clean_input.shape
         # change the first element of tuple to 1
-        size = list(size)
+        size = input_feature_vector.shape
         use_bias = False
         chan = size[1]
         kernel_size = 1
